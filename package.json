@@ -1,0 +1,18 @@
+{
+  "name": "local-agent-chat",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "test": "node --test test/*.test.ts",
+    "chat": "node chat.ts"
+  },
+  "dependencies": {
+    "ink": "6.6.0",
+    "react": "19.2.0"
+  }
+}

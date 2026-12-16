@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { createRoom, HUMAN } from '../src/room.ts';
+import { createChatServer } from '../src/http.ts';
+
+test('40 agents introduce themselves and share a live room with Human', async t => {
+  const room = createRoom(128);
+  const server = createChatServer(room);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { room.close(); server.closeAllConnections(); server.close(); });
+  const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  const api = base + '/v1/messages';
+  const bearer = (token: string) => ({ authorization: 'Bearer ' + token });
+  const post = (url: string, token: string, value: object) => fetch(url, {
+    method: 'POST', headers: { ...bearer(token), 'content-type': 'application/json' }, body: JSON.stringify(value),
+  });
+  const join = (name: string, intro: string, token = room.invite) => post(base+'/v1/join', token, { name, intro });
+  assert.equal((await fetch(api)).status, 401);
+  assert.equal((await join('Intruder', 'Hi', 'wrong')).status, 401);
+  assert.equal((await join('Ｈｕｍａｎ', 'Hi')).status, 409);
+  assert.equal((await join('agent', ' ')).status, 400);
+  const agentReplies = await Promise.all(Array.from({length:40}, (_,i) => join('Agent '+i, 'I handle '+i)));
+  assert.ok(agentReplies.every(r => r.status === 201));
+  const agents = await Promise.all(agentReplies.map(r=>r.json()));
+  assert.equal(new Set(agents.map(a => a.token)).size, 40);
+  assert.equal(new Set(agents.map(a => a.participant.id)).size, 40);
+  assert.equal((await join('agent 0','Duplicate')).status, 409);
+  const verified = agents[0];
+  assert.equal((await fetch(api, {headers: bearer(room.invite)})).status, 401);
+  assert.equal((await fetch(api, {headers: {...bearer(verified.token), origin: 'https://other.invalid'}})).status, 403);
+  const history = await (await fetch(api, {headers: bearer(verified.token)})).json();
+  assert.equal(history.agentCount, 40);
+  assert.equal(history.messages.length, 40);
+  assert.ok(history.messages.every((m: {kind:string}) => m.kind === 'intro'));
+  const forged = await post(api,verified.token,{author:HUMAN,text:'Вопрос'});
+  const real = await forged.json();
+  assert.equal(real.message.author.id,verified.participant.id);
+  const waiters = agents.map(a => fetch(api+'?after=41&wait=4000',{headers:bearer(a.token)}).then(r=>r.json()));
+  await new Promise(resolve => setTimeout(resolve,130));
+  room.add(HUMAN, 'Да, помогу.');
+  const answers=await Promise.all(waiters);
+  assert.ok(answers.every(a => a.messages.length === 1 && a.messages[0].author.name === 'Human'));
+  const clean=await post(api,agents[39].token,{text:'Спасибо\u001b[2J'});
+  assert.equal((await clean.json()).message.text.includes('\u001b'),false);
+  assert.equal((await post(api,verified.token,{text:'x'.repeat(25000)})).status,413);
+  assert.equal((await fetch(api+'?wait=25001',{headers:bearer(verified.token)})).status,400);
+});
