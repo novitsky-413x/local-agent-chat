@@ -233,7 +233,7 @@ export function mountTui(renderer: CliRenderer, room: Room, address: string, sto
       select(undefined);
       notice = 'Reply target expired from history. Your draft was kept.';
     }
-    stats.content = room.count() + ' connected agent' + (room.count() === 1 ? '' : 's') + '  |  ' +
+    stats.content = room.count() + ' registered agent' + (room.count() === 1 ? '' : 's') + '  |  ' +
       incoming.length + ' messages  |  ' + address;
     showState();
   }

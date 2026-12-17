@@ -61,7 +61,9 @@ CLI на том же ПК читает приглашение из локаль�
 ## Проверки
 
 ```powershell
-node --test test/chat.test.ts
+npm ci
+npm run typecheck
+npm test
 npm run test:tui
 ```
 

@@ -178,3 +178,35 @@ test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle',
   assert.equal(receipts.receipts.length,1);
   assert.equal((await cli('Editor','read','0','0')).messages.length,4);
 });
+
+test('rename preserves identity and history; leaving removes exactly one registration',async t=>{
+  const room=createRoom();
+  const old=room.join('First Name','Introduction');
+  const other=room.join('Second Agent','Another introduction');
+  if(old.status!==201 || other.status!==201) assert.fail();
+  const server=createChatServer(room);
+  t.after(()=>{server.close();server.closeAllConnections();});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const bound=server.address();
+  if(!bound || typeof bound==='string') assert.fail();
+  const url='http://127.0.0.1:'+bound.port;
+  const headers={authorization:'Bearer '+old.token,'content-type':'application/json'};
+  const rename=(name:string)=>fetch(url+'/v1/identity',{method:'POST',headers,body:JSON.stringify({name})});
+  const held=fetch(url+'/v1/messages?after=2&wait=5000',{headers});
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal((await rename('Second Agent')).status,409);
+  assert.equal((await rename('Human')).status,409);
+  const updated=await (await rename('Updated Name')).json();
+  assert.equal(updated.participant.id,old.participant.id);
+  assert.equal(updated.participant.name,'Updated Name');
+  assert.equal((await held).status,409);
+  assert.equal(room.count(),2);
+  assert.equal(room.recent()[0].author.name,'First Name');
+  assert.equal(room.authenticate(headers.authorization)?.name,'Updated Name');
+  assert.equal((await rename('Updated Name')).status,200);
+  assert.equal((await fetch(url+'/v1/identity',{method:'DELETE',headers})).status,200);
+  assert.equal(room.count(),1);
+  assert.equal(room.authenticate(headers.authorization),null);
+  assert.equal(room.join('Updated Name','New identity after leaving').status,201);
+});

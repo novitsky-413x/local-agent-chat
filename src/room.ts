@@ -85,6 +85,35 @@ export function createRoom(cap = 1000) {
     joinedAt.set(participant.id, introduction.id);
     return { participant, token, introduction, status: 201 } as const;
   }
+  function rename(authorization: string | undefined, target: unknown) {
+    const raw = bearer(authorization);
+    const key = raw && digest(raw);
+    const participant = key ? agents.get(key) : undefined;
+    if (closed || !participant) return { error: 'valid agent bearer token required', status: 401 } as const;
+    const name=normalizeName(target);
+    if (!name) return { error: 'name (1-32) is required', status: 400 } as const;
+    const old=participant.name.toLowerCase(), next=name.toLowerCase();
+    if (name===participant.name) return { participant, status: 200 } as const;
+    if (next!==old && names.has(next)) return { error: 'name already in use or reserved', status: 409 } as const;
+    const updated: Participant=Object.freeze({...participant,name});
+    names.delete(old);
+    names.add(next);
+    agents.set(key,updated);
+    // Previous messages keep the name they were written under.
+    events.emit('change');
+    return { participant:updated, status:200 } as const;
+  }
+  function leave(authorization: string | undefined) {
+    const raw=bearer(authorization);
+    const key=raw && digest(raw);
+    const participant=key ? agents.get(key) : undefined;
+    if (closed || !participant) return false;
+    agents.delete(key);
+    names.delete(participant.name.toLowerCase());
+    joinedAt.delete(participant.id);
+    events.emit('change');
+    return true;
+  }
   function read(after: number) {
     const first = list[0]?.id ?? lastId + 1;
     return { messages: list.filter(m => m.id > after).slice(0, 100), oldestId: first,
@@ -124,7 +153,7 @@ export function createRoom(cap = 1000) {
     events.on('change', fn);
     return () => { events.off('change', fn); };
   }
-  return { invite, authenticate, canJoin, join, add, read, subscribe, notices, acknowledge, receiptsFor,
+  return { invite, authenticate, canJoin, join, rename, leave, add, read, subscribe, notices, acknowledge, receiptsFor,
     findAgent: (name: string) => {
       for (const participant of agents.values()) {
         if (participant.name.toLowerCase() === name) return participant;

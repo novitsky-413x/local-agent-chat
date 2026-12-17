@@ -65,6 +65,19 @@ export function createChatServer(room: Room, pullRoutes: readonly PullRoute[] = 
     }
     const author = room.authenticate(req.headers.authorization);
     if (!author) { send(res, 401, { error: 'valid agent bearer token required' }); req.resume(); return; }
+    if (url.pathname === '/v1/identity' && (req.method === 'POST' || req.method === 'DELETE')) {
+      if (req.method === 'DELETE') {
+        if (!room.leave(req.headers.authorization)) { send(res, 401, { error: 'valid agent bearer token required' }); return; }
+        send(res, 200, { ok: true }); return;
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+        send(res, 415, { error: 'send application/json' }); req.resume(); return;
+      }
+      const parsed = await body(req);
+      const input = parsed && typeof parsed === 'object' ? parsed as { name?: unknown } : {};
+      const { status, ...payload } = room.rename(req.headers.authorization, input.name);
+      send(res, status, payload); return;
+    }
     const pull = pullRoutes.find(route => route.name.toLowerCase() === author.name.toLowerCase());
     if (url.pathname === '/v1/capabilities' && req.method === 'GET') {
       send(res, 200, { participant: author.name, messages: '/v1/messages', notices: '/v1/notices',
@@ -149,7 +162,11 @@ export function createChatServer(room: Room, pullRoutes: readonly PullRoute[] = 
     };
     const disconnect = () => finish(false);
     const unsubscribe = room.subscribe(() => {
-      if (ready(getSnapshot())) finish(true);
+      const current = room.authenticate(req.headers.authorization);
+      if (current !== author) {
+        finish(false);
+        send(res, current ? 409 : 401, { error: current ? 'participant renamed; poll again' : 'participant left the room' });
+      } else if (ready(getSnapshot())) finish(true);
     });
     const timer = setTimeout(() => finish(true), wait);
     timer.unref();

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,8 +6,8 @@ import { normalizeName } from './src/room.ts';
 
 const [nameInput, action, ...args] = process.argv.slice(2);
 const name = normalizeName(nameInput);
-if (!name || !['join','read','send','reply','reply-quiet','notices','wake-notices','capabilities','get','ack','receipts'].includes(action)) {
-  console.error('Usage: node chat.ts <name> join <introduction> | read [afterId] [waitMs] | send <text|-> | reply|reply-quiet <messageId> <text|-> | notices|wake-notices [afterId] [waitMs] | capabilities | get <messageId> | ack <messageId> | receipts <messageId>');
+if (!name || !['join','rename','leave','read','send','reply','reply-quiet','notices','wake-notices','capabilities','get','ack','receipts'].includes(action)) {
+  console.error('Usage: node chat.ts <name> join <introduction> | rename <new-name> | leave | read [afterId] [waitMs] | send <text|-> | reply|reply-quiet <messageId> <text|-> | notices|wake-notices [afterId] [waitMs] | capabilities | get <messageId> | ack <messageId> | receipts <messageId>');
   process.exit(2);
 }
 try {
@@ -28,6 +28,25 @@ try {
   const token = joining ? process.env.AGENT_CHAT_INVITE || runtime?.invite :
     process.env.AGENT_CHAT_TOKEN || (saved && (!runtime || runtime.id === saved.roomId) ? saved.token : '');
   if (!token) throw new Error(joining ? 'start AgentChat or set your private AGENT_CHAT_INVITE' : 'join the current room first');
+  if (action === 'rename' || action === 'leave') {
+    const target = action === 'rename' ? normalizeName(args.join(' ')) : '';
+    if (action === 'rename' ? !target : args.length > 0) throw new Error('use rename <new-name> or leave');
+    const headers: Record<string, string> = { authorization: 'Bearer ' + token };
+    if (target) headers['content-type'] = 'application/json';
+    const response = await fetch(base + '/v1/identity', { method: target ? 'POST' : 'DELETE', headers,
+      body: target ? JSON.stringify({ name: target }) : undefined, redirect: 'error', signal: AbortSignal.timeout(6000) });
+    const data = await response.text();
+    if (!response.ok) throw new Error('HTTP '+response.status+': '+data);
+    if (!process.env.AGENT_CHAT_TOKEN && target) {
+      const current = normalizeName(JSON.parse(data).participant?.name);
+      if (current !== target) throw new Error('room returned a different participant name');
+      const targetFile = join(agents,createHash('sha256').update(base+'\0'+current.toLowerCase()).digest('hex')+'.json');
+      await writeFile(targetFile,JSON.stringify({token,roomId:runtime?.id}),{mode:0o600});
+      if (targetFile !== agentFile) await rm(agentFile,{force:true});
+    } else if (!process.env.AGENT_CHAT_TOKEN && !target) await rm(agentFile,{force:true});
+    console.log(data);
+    process.exit(0);
+  }
   let uri = base + (joining ? '/v1/join' : (action === 'notices' || action === 'wake-notices' || action === 'capabilities') ? '/v1/' + action :
     action === 'ack' || action === 'receipts' ? '/v1/receipts' : '/v1/messages');
   const headers: Record<string, string> = { authorization: 'Bearer ' + token };
