@@ -1,6 +1,7 @@
 import type { Message, Room } from './room.ts';
 import { normalizeName } from './room.ts';
 import { shouldWake } from './wake-routing.ts';
+import { createWakeQueue } from './wake-queue.ts';
 
 export function wakeConfig(env: NodeJS.ProcessEnv) {
   const { AGENT_CHAT_GROK_URL: url, AGENT_CHAT_GROK_KEY: key, AGENT_CHAT_GROK_RECIPIENT: recipientValue,
@@ -32,17 +33,16 @@ export function wakeConfig(env: NodeJS.ProcessEnv) {
 }
 
 type Config = NonNullable<ReturnType<typeof wakeConfig>>;
-type Report = (outcome: 'accepted' | 'rejected' | 'uncertain' | 'rate-limited', id: number, status?: number) => void;
+type Report = (outcome: 'accepted' | 'rejected' | 'uncertain' | 'dropped', id: number, status?: number) => void;
 
 export function startGrokWake(room: Room, config: Config, options: {
-  fetch?: typeof fetch; now?: () => number; report?: Report;
+  fetch?: typeof fetch; now?: () => number; rateMs?: number; report?: Report;
 } = {}) {
   const send = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const report: Report = options.report ?? ((outcome, id, status) =>
     console.log('[AgentChat Grok wake] message=' + id + ' ' + outcome + (status === undefined ? '' : ' HTTP ' + status)));
   let cursor = room.read(0).lastId;
-  let nextAllowed = -Infinity;
   let active: AbortController | undefined;
   let stopped = false;
 
@@ -69,17 +69,19 @@ export function startGrokWake(room: Room, config: Config, options: {
     } finally { clearTimeout(timeout); active = undefined; }
   }
 
+  const queue = createWakeQueue<Message>({now,rateMs:options.rateMs,ready:()=>!stopped,
+    onDrop: message=>report('dropped',message.id), async send(message){
+      if(!room.getMessage(message.id) || !eligible(message)){report('dropped',message.id);return;}
+      active=new AbortController();
+      await notify(message.id,active);
+    }});
   const unsubscribe = room.subscribe(() => {
     const snapshot = room.read(cursor);
     if (snapshot.closed || stopped) return;
     cursor = snapshot.lastId;
     for (const message of snapshot.messages) {
-      if (!eligible(message)) continue;
-      if (active || now() < nextAllowed) { report('rate-limited', message.id); continue; }
-      nextAllowed = now() + 15000;
-      active = new AbortController();
-      void notify(message.id, active);
+      if (eligible(message)) queue.add(message);
     }
   });
-  return () => { stopped = true; unsubscribe(); active?.abort(); };
+  return () => { stopped = true; unsubscribe(); queue.stop(); active?.abort(); };
 }

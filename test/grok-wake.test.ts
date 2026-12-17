@@ -28,7 +28,7 @@ test('Forwards only the ID of a new authorized direct reply; no ACK loop or back
   const reports: unknown[][] = [];
   let time = 0;
   const stop = startGrokWake(room, wakeConfig(env)!, {
-    now: () => time, report: (...args) => { reports.push(args); },
+    now: () => time, rateMs: 0, report: (...args) => { reports.push(args); },
     fetch: async (_url, init) => { calls.push(init!); return new Response(null, { status: 200 }); },
   });
   room.add(HUMAN, 'broadcast');
@@ -38,20 +38,21 @@ test('Forwards only the ID of a new authorized direct reply; no ACK loop or back
   assert.equal(calls.length, 0);
   const first = room.add(HUMAN, 'private sample', 'message', target.introduction.id)!;
   room.acknowledge(target.participant, first.id);
-  const suppressed = room.add(dot.participant, 'too fast', 'message', target.introduction.id)!;
+  const queued = room.add(dot.participant, 'queued while first is in flight', 'message', target.introduction.id)!;
   await settle();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].body, JSON.stringify({ message_id: first.id }));
   assert.equal(calls[0].redirect, 'error');
-  assert.deepEqual(reports, [['rate-limited', suppressed.id], ['accepted', first.id, 200]]);
+  assert.equal(calls[1].body, JSON.stringify({ message_id: queued.id }));
+  assert.deepEqual(reports, [['accepted', first.id, 200], ['accepted', queued.id, 200]]);
   time = 16000;
   const second = room.add(dot.participant, 'allowed', 'message', target.introduction.id)!;
   await settle();
-  assert.equal(calls[1].body, JSON.stringify({ message_id: second.id }));
+  assert.equal(calls[2].body, JSON.stringify({ message_id: second.id }));
   stop();
   time = 32000;
   room.add(HUMAN, 'after stop', 'message', target.introduction.id);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('An ambiguous network failure is reported once, never replayed', async () => {

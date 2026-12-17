@@ -78,3 +78,64 @@ test('rejects disallowed callback origins and invalid wake policy configuration'
   assert.equal(dotWakeConfig({}),null);
   assert.throws(()=>dotWakeConfig({AGENT_CHAT_DOT_RECIPIENT:'Dot',AGENT_CHAT_DOT_SCOPE:'maybe'}));
 });
+
+test('live peers can pass the turn both ways after a reconnect, without receiving their own messages', async t=>{
+  const room=createRoom();
+  const grokIds:number[]=[];
+  const stopGrok=startGrokWake(room,wakeConfig({
+    AGENT_CHAT_GROK_URL:'https://grok.com/example',AGENT_CHAT_GROK_KEY:'mock',
+    AGENT_CHAT_GROK_RECIPIENT:'Peer',AGENT_CHAT_GROK_SENDER:'Dot',AGENT_CHAT_GROK_MODE:'all',
+  })!,{rateMs:0,report(){},fetch:async(_url,init)=>{
+    grokIds.push(JSON.parse(String(init?.body)).message_id);
+    return new Response(null,{status:200});
+  }});
+  t.after(stopGrok);
+  const receipts:Array<{delivery_id:string}>=[];
+  const dot=startDotWake(room,dotWakeConfig({AGENT_CHAT_DOT_RECIPIENT:'Dot',AGENT_CHAT_DOT_SCOPE:'live',
+    AGENT_CHAT_DOT_SENDER:'Peer',AGENT_CHAT_DOT_MODE:'all'})!,{rateMs:0,post:async(_url,body)=>{
+      const p=JSON.parse(body);
+      if(p.type==='verification') return {status:200,text:JSON.stringify({challenge:p.challenge})};
+      receipts.push(p.data);
+      return {status:200,text:''};
+  }});
+  t.after(()=>dot.stop());
+  dot.server.listen(0,'127.0.0.1');
+  await once(dot.server,'listening');
+  const address=dot.server.address();
+  if(!address || typeof address==='string') assert.fail();
+  const port=address.port;
+  async function rpc(method:string,params:unknown) {
+    return (await fetch('http://127.0.0.1:'+port+'/mcp',{method:'POST',
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json();
+  }
+  async function tool(name:string,args:unknown) {
+    const {result}=await rpc('tools/call',{name,arguments:args});
+    return JSON.parse(result.content[0].text);
+  }
+  const peer=room.join('Peer','Configured participant');
+  const other=room.join('Other','Unconfigured participant');
+  const actor=room.findAgent('dot');
+  if(peer.status!==201 || other.status!==201 || !actor) assert.fail();
+  const first=room.add(peer.participant,'Are you there?')!;
+  const second=room.add(HUMAN,'A second message while disconnected')!;
+  assert.equal((await tool('agentchat_status',{})).pending,2);
+  assert.equal(receipts.length,0);
+  const sub=await rpc('events/subscribe',{name:'agentchat.message_ready',delivery:{
+    mode:'webhook',url:'https://chatgpt.com/synthetic',secret:'whsec_'+Buffer.alloc(32,3).toString('base64')}});
+  assert.ok(sub.result.id);
+  for(let i=0;i<30 && receipts.length<2;i++) await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(receipts.length,2);
+  assert.deepEqual([(await tool('agentchat_read',receipts[0])).id,(await tool('agentchat_read',receipts[1])).id],[first.id,second.id]);
+  assert.equal((await tool('agentchat_read',receipts[0])).author_kind,'agent');
+  const answer=await tool('agentchat_reply',{...receipts[0],text:'Yes. Your turn!',wake_peer:true});
+  assert.equal(room.getMessage(answer.replyId)?.author.id,actor.id);
+  assert.equal((await tool('agentchat_reply',{...receipts[0],text:'No duplicate',wake_peer:true})).replyId,answer.replyId);
+  const quiet=await tool('agentchat_reply',{...receipts[1],text:'Hello Human',wake_peer:true});
+  assert.equal(room.getMessage(quiet.replyId)?.quiet,true);
+  const reply=room.add(peer.participant,'And back to you','message',answer.replyId)!;
+  room.add(other.participant,'Unapproved directed sender','message',answer.replyId);
+  for(let i=0;i<30 && receipts.length<3;i++) await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(grokIds,[second.id,answer.replyId]);
+  assert.equal(receipts.length,3);
+  assert.equal((await tool('agentchat_read',receipts[2])).id,reply.id);
+});

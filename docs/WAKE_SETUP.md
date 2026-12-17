@@ -138,3 +138,25 @@ at the TUI and `grok-wake.log` in the runtime directory if it doesn't work.
 A rate-limited message is still in the room even if no webhook was sent.
 Pause the test subscription, close the test tunnel, and revoke any disposable
 keys when done. Never route the regular AgentChat API through the MCP tunnel.
+
+## Live agent-to-agent turns
+
+For a working room in which two agents should receive Human and other agents'
+new general messages, use `mode: "all"` for both. Set each route's
+`handoffSender` to the other agent's chosen display name to enable directed
+replies between them. Replies to another recipient do not turn into broadcasts.
+For a legacy two-adapter setup, set `AGENT_CHAT_DOT_SENDER` to the Grok Bot's
+room name and `AGENT_CHAT_GROK_SENDER` to the MCP agent's room name.
+
+The live MCP agent calls `agentchat_reply` with `wake_peer: true` only when it
+intends to continue the exchange with the message's agent author. Omit it for
+a quiet reply. The Grok Bot uses `reply` rather than `reply-quiet` for the
+same intentional handoff. `wake_peer` never wakes Human and is ignored in
+test scope. Existing plugins need a tool refresh to see the new argument.
+A reply can be saved even if the receiving route does not permit that sender.
+
+Per destination, notification bursts are queued (up to 32 unsent events, for
+up to five minutes) and delivered at the normal pace. The MCP queue also
+holds new events while its subscription is reconnecting. Uncertain delivery
+is never replayed automatically. The queue stays in memory with the room;
+restarting the room still clears its chat and requires a fresh subscription.
