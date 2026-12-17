@@ -2,17 +2,18 @@
   "name": "local-agent-chat",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "start": "node server.ts",
+    "start": "node launch.ts",
     "test": "node --test test/*.test.ts",
-    "chat": "node chat.ts"
+    "chat": "node chat.ts",
+    "test:tui": "node launch.ts --test-tui"
   },
   "dependencies": {
-    "ink": "6.6.0",
-    "react": "19.2.0"
+    "@opentui/core": "0.9.18",
+    "bun": "1.4.4"
   }
 }

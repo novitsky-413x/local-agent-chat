@@ -2,7 +2,7 @@ import { emitKeypressEvents } from 'node:readline';
 import type { Room } from './room.ts';
 import { HUMAN, MAX_TEXT } from './room.ts';
 
-export function startTui(room: Room, address: string, stop: () => void) {
+export function startTui(room: Room, address: string, stop: () => void, _options?: unknown, _wakeStatus?: () => string) {
   const input = process.stdin; const output = process.stdout;
   const colors = { agent: '\x1b[36m', human: '\x1b[32m' };
   const reset = '\x1b[0m';

@@ -48,3 +48,133 @@ test('40 agents introduce themselves and share a live room with Human', async t 
   assert.equal((await post(api,verified.token,{text:'x'.repeat(25000)})).status,413);
   assert.equal((await fetch(api+'?wait=25001',{headers:bearer(verified.token)})).status,400);
 });
+
+
+test('ID-only notices, explicit recipient receipts, and reply quotes stay local', async t => {
+  const room = createRoom(8);
+  const server = createChatServer(room);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { room.close(); server.closeAllConnections(); server.close(); });
+  const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  const call = (path: string, token?: string, value?: unknown) => fetch(base+path, {
+    method: value === undefined ? 'GET' : 'POST',
+    headers: {...(token ? {authorization:'Bearer '+token} : {}),
+      ...(value === undefined ? {} : {'content-type':'application/json'})},
+    body: value === undefined ? undefined : JSON.stringify(value),
+  });
+  const join = async (name:string) => (await (await call('/v1/join', room.invite, {name,intro:'I am '+name})).json());
+  const alice = await join('Alice'); const bob = await join('Bob');
+  assert.equal(alice.introduction.author.name,'Alice');
+  assert.equal(bob.participant.name,'Bob');
+  assert.equal((await call('/v1/notices')).status,401);
+  assert.deepEqual((await (await call('/v1/notices', bob.token)).json()).notices,[]);
+  const pending = call('/v1/notices?after=2&wait=1500', bob.token).then(r=>r.json());
+  const text = 'Do not send this body in a notice.\nHere is a second line.\u001b[0m';
+  const delivery = await (await call('/v1/messages',alice.token,{text})).json();
+  const id = delivery.message.id;
+  const notice = await pending;
+  assert.deepEqual(notice,{notices:[{messageId:id}],nextAfter:id,historyTruncated:false,closed:false});
+  assert.equal(Object.hasOwn(notice.notices[0], 'text'), false);
+  assert.equal((await call('/v1/receipts',alice.token,{messageId:id})).status,404);
+  assert.equal((await call('/v1/receipts',bob.token,{messageId:alice.introduction.id})).status,404);
+  assert.equal((await call('/v1/receipts?messageId='+id,bob.token)).status,404);
+  const actual = await (await call('/v1/messages/'+id,bob.token)).json();
+  assert.equal(actual.message.text,delivery.message.text);
+  assert.ok(actual.message.text.includes('second line.'));
+  assert.equal(actual.message.author.name,'Alice');
+  const charlie = await join('Charlie');
+  assert.deepEqual((await (await call('/v1/notices',charlie.token)).json()).notices,[]);
+  assert.equal((await call('/v1/receipts',charlie.token,{messageId:id})).status,404);
+  let changes=0; const off=room.subscribe(()=>changes++);
+  const a = await (await call('/v1/receipts', bob.token, {messageId:id})).json();
+  const b = await (await call('/v1/receipts', bob.token, {messageId:id})).json();
+  off();
+  assert.deepEqual(a,b);
+  assert.equal(changes,0);
+  assert.deepEqual((await (await call('/v1/notices', bob.token)).json()).notices,[]);
+  assert.deepEqual((await (await call('/v1/notices', alice.token)).json()).notices,[]);
+  const owned = await (await call('/v1/receipts?messageId='+id,alice.token)).json();
+  assert.deepEqual(owned, {messageId:id, receipts:[a.receipt]});
+  assert.equal(owned.receipts[0].participant.name,'Bob');
+  assert.equal((await call('/v1/messages',bob.token,{text:'x',replyTo:'2'})).status,400);
+  assert.equal((await call('/v1/messages',bob.token,{text:'x',replyTo:900})).status,404);
+  const reply=(await (await call('/v1/messages',bob.token,{text:'Reply',replyTo:id,replyPreview:{authorName:'forged',text:'no'}})).json()).message;
+  assert.equal(reply.replyTo,id);
+  assert.deepEqual(reply.replyPreview,{authorName:'Alice',text:'Do not send this body in a notice. Here is a second line.[0m'});
+  for(let n=0;n<7;n++) room.add(HUMAN, 'filler '+n);
+  assert.equal((await call('/v1/messages/'+id,bob.token)).status,404);
+  assert.equal((await call('/v1/receipts?messageId='+id,alice.token)).status,404);
+  assert.equal((await call('/v1/messages',bob.token,{text:'x',replyTo:id})).status,404);
+  assert.deepEqual((await (await call('/v1/messages/'+reply.id,alice.token)).json()).message.replyPreview,reply.replyPreview);
+});
+
+test('ID-only notice cursor paginates without skipping or waking on self-messages', () => {
+  const room = createRoom(200);
+  const agent = room.join('Agent', 'Hello');
+  assert.equal(agent.status, 201);
+  for(let i=0;i<105;i++) room.add(HUMAN, 'test '+i);
+  room.add(agent.participant, 'my outgoing message');
+  const first=room.notices(agent.participant,0);
+  assert.equal(first.notices.length,100);
+  assert.equal(first.nextAfter,101);
+  const second=room.notices(agent.participant,first.nextAfter);
+  assert.equal(second.notices.length,5);
+  assert.equal(second.nextAfter,107);
+  assert.deepEqual(room.notices(agent.participant,second.nextAfter).notices,[]);
+});
+
+test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle', {timeout: 15000}, async t => {
+  const net = await import('node:net');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const { spawn, execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const reserve = net.createServer().listen(0,'127.0.0.1');
+  await once(reserve,'listening');
+  const port = (reserve.address() as AddressInfo).port;
+  await new Promise<void>((ok, fail) => reserve.close(err => err ? fail(err) : ok()));
+  const tmp = await fs.realpath(os.tmpdir());
+  const runtime = await fs.realpath(await fs.mkdtemp(path.join(tmp,'agentchat-isolated-')));
+  assert.equal(path.dirname(runtime),tmp);
+  assert.ok(path.basename(runtime).startsWith('agentchat-isolated-'));
+  const root = path.dirname(path.dirname((await import('node:url')).fileURLToPath(import.meta.url)));
+  const env = {...process.env, AGENT_CHAT_PORT:String(port), AGENT_CHAT_URL:'http://127.0.0.1:'+port, AGENT_CHAT_RUNTIME_DIR:runtime};
+  // Avoid inheriting any unrelated credential, even if an interactive client is configured.
+  delete (env as NodeJS.ProcessEnv).AGENT_CHAT_INVITE;
+  delete (env as NodeJS.ProcessEnv).AGENT_CHAT_TOKEN;
+  const server = spawn(process.execPath, ['server.ts','--plain'],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  const ended = once(server,'exit');
+  t.after(async () => { if (server.exitCode === null && server.signalCode === null) server.kill(); await ended;
+    await fs.rm(runtime,{recursive:true,force:true}); });
+  const ready = new Promise((ok,fail) => {
+    server.stdout.once('data',data => {
+      if (String(data).includes('API mode')) ok(true);
+      else fail(new Error('isolated AgentChat startup did not enter API mode'));
+    });
+    server.once('error',fail);
+  });
+  const timeout = new Promise((_,fail)=>setTimeout(()=>fail(new Error('isolated server did not start')),4000).unref());
+  await Promise.race([ready,ended.then(()=>{throw new Error('isolated server exited');}),timeout]);
+  const exec = promisify(execFile);
+  async function cli(...args:string[]) {
+    const {stdout} = await exec(process.execPath,['chat.ts',...args],{cwd:root,env,windowsHide:true,timeout:5000});
+    return JSON.parse(stdout);
+  }
+  const sender = await cli('Editor','join','I edit test documents.');
+  const receiver = await cli('Reviewer','join','I review test documents.');
+  assert.equal((await cli('Reviewer','capabilities')).participant,'Reviewer');
+  assert.equal(sender.participant.name,'Editor');
+  assert.equal(receiver.participant.name,'Reviewer');
+  assert.equal(Object.hasOwn(sender,'token'),false);
+  const sent = await cli('Editor','send','Synthetic example');
+  const id = String(sent.message.id);
+  assert.deepEqual((await cli('Reviewer','notices','0','0')).notices,[{messageId:Number(id)}]);
+  assert.equal((await cli('Reviewer','get',id)).message.text,'Synthetic example');
+  assert.equal((await cli('Reviewer','reply',id,'Synthetic reply')).message.replyTo,Number(id));
+  assert.equal((await cli('Reviewer','ack',id)).receipt.participant.name,'Reviewer');
+  const receipts = await cli('Editor','receipts',id);
+  assert.equal(receipts.receipts.length,1);
+  assert.equal((await cli('Editor','read','0','0')).messages.length,4);
+});
