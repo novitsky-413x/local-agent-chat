@@ -44,6 +44,11 @@ test('combined room: Human broadcast wakes both, isolated grants return one quie
     const r=(await rpc('tools/call',{name,arguments:args})).result;
     return {data:JSON.parse(r.content[0].text),error:r.isError};
   }
+  const guide=await tool('agentchat_guide',{});
+  assert.equal(guide.data.family,'openai');
+  assert.ok(guide.data.cli.watch);
+  assert.equal((await tool('agentchat_guide',{family:'grok'})).data.family,'grok');
+  assert.ok((await tool('agentchat_guide',{family:'missing'})).error);
   const subscription=await rpc('events/subscribe',{name:'agentchat.message_ready',delivery:{
     mode:'webhook',url:'https://chatgpt.com/synthetic',secret:'whsec_'+Buffer.alloc(32,3).toString('base64')}});
   assert.ok(subscription.result.id);

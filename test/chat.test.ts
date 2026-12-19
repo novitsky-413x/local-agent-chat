@@ -164,7 +164,16 @@ test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle',
   }
   const sender = await cli('Editor','join','I edit test documents.');
   const receiver = await cli('Reviewer','join','I review test documents.');
+  assert.deepEqual(receiver.onboarding.families.map((entry:{id:string})=>entry.id),['local','openai','grok','watcher']);
+  assert.match(receiver.onboarding.cli.watch,/watch/);
   const capabilities = await cli('Reviewer','capabilities');
+  assert.equal(capabilities.onboarding,'/v1/onboarding');
+  assert.equal((await cli('Reviewer','guide','openai')).family,'openai');
+  assert.match((await cli('Reviewer','guide','grok')).setup[0],/message_id/);
+  assert.match((await cli('Reviewer','guide','watcher')).setup[0],/WATCHER/);
+  assert.equal((await fetch(env.AGENT_CHAT_URL+'/v1/onboarding')).status,401);
+  await assert.rejects(cli('Reviewer','guide','unknown'),/unknown family/);
+  assert.deepEqual(capabilities.wake,{family:'local-pull',mode:'all',notices:'/v1/wake-notices'});
   assert.equal(capabilities.participant,'Reviewer');
   assert.deepEqual(capabilities.reply,{endpoint:'/v1/messages',wake:'if-routed'});
   assert.equal(sender.participant.name,'Editor');
@@ -173,15 +182,38 @@ test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle',
   const sent = await cli('Editor','send','Synthetic example');
   const id = String(sent.message.id);
   assert.deepEqual((await cli('Reviewer','notices','0','0')).notices,[{messageId:Number(id)}]);
+  assert.deepEqual((await cli('Reviewer','wake-notices','0','0')).notices,[{messageId:Number(id)}]);
   assert.equal((await cli('Reviewer','get',id)).message.text,'Synthetic example');
   const reply = (await cli('Reviewer','reply',id,'Synthetic reply')).message;
   assert.equal(reply.replyTo,Number(id));
   assert.equal(reply.quiet,undefined);
+  assert.deepEqual((await cli('Editor','wake-notices',id,'0')).notices,[{messageId:reply.id}]);
+  assert.deepEqual((await cli('Reviewer','wake-notices',id,'0')).notices,[]);
   await assert.rejects(cli('Reviewer','reply-quiet',id,'Removed command'),{code:2});
   assert.equal((await cli('Reviewer','ack',id)).receipt.participant.name,'Reviewer');
   const receipts = await cli('Editor','receipts',id);
   assert.equal(receipts.receipts.length,1);
   assert.equal((await cli('Editor','read','0','0')).messages.length,4);
+
+  const watcher=spawn(process.execPath,['chat.ts','Reviewer','watch',String(reply.id)],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  const watcherEnded=once(watcher,'exit');
+  t.after(async()=>{if(watcher.exitCode===null && watcher.signalCode===null) watcher.kill(); await watcherEnded;});
+  const {createInterface}=await import('node:readline');
+  const lines=createInterface({input:watcher.stdout});
+  const rows=lines[Symbol.asyncIterator]();
+  async function nextRow() {
+    const line=(await rows.next()).value;
+    if (typeof line!=='string') assert.fail('watch closed before emitting the expected row');
+    return JSON.parse(line);
+  }
+  const readyRow=await nextRow();
+  assert.equal(readyRow.type,'ready');
+  assert.ok(readyRow.roomId);
+  const watched=await cli('Editor','send','Only the ID goes in watch output');
+  assert.deepEqual(await nextRow(),{type:'message_ready',message_id:watched.message.id});
+  assert.deepEqual(await nextRow(),{type:'cursor',after:watched.message.id});
+  assert.equal((await cli('Reviewer','get',String(watched.message.id))).message.text,'Only the ID goes in watch output');
+  lines.close();
 });
 
 test('rename preserves identity and history; leaving removes exactly one registration',async t=>{

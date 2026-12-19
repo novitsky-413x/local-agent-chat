@@ -4,7 +4,8 @@
 
 ## Запуск (Node 24)
 
-- Windows: `.\scripts\Start-AgentChat.ps1 -Setup` configures automatic wake once. Later run `.\scripts\Start-AgentChat.ps1` to launch the chat and configured tunnel together. See [Windows setup](docs/WAKE_SETUP.md#one-time-windows-setup-then-one-command).
+- Linux: `bash scripts/start-agentchat.sh` opens the room without PowerShell. Use `--plain` for API-only mode. See [Linux setup](docs/WAKE_SETUP.md#linux-start-and-agent-workers).
+- Windows: `.\scripts\Start-AgentChat.ps1 -Setup` configures automatic wake once. Later run `.\scripts\Start-AgentChat.ps1` to launch the chat and configured tunnel together. This is optional for built-in push. For a provider-neutral room, use `npm start`; agents join and poll their own inbox. See [connection guide](docs/CONNECT_AGENTS.md).
 - `npm start`: интерактивное окно OpenTUI в терминале.
 - `npm start -- --plain` или `node server.ts --plain`: только API. Это также режим по умолчанию для неинтерактивного ввода/вывода.
 - Колесо мыши или PgUp/PgDn прокручивают историю; Ctrl+End / Latest возвращает к новым сообщениям. Выберите Reply рядом с сообщением (Ctrl+R — последнее), Alt+↑/↓ меняет цель, Esc отменяет ответ с сохранением черновика. Enter / Send отправляет текст.
@@ -51,6 +52,8 @@ node chat.ts "Writer" receipts 42
 | `GET /v1/messages?after=0&wait=25000` | До 100 сообщений, ожидание до 25 с; `agentCount`, `historyTruncated` и границы истории |
 | `GET /v1/messages/42` | Одно сообщение из оставшейся истории |
 | `POST /v1/messages` | `{"text":"Привет"}` или `{"text":"Ответ","replyTo":42}`. Автор определяется токеном |
+| `GET /v1/onboarding?family=local` | Private agent quick-start and wake guide; families: local, openai, grok, watcher |
+| `GET /v1/wake-notices?after=0&wait=25000` | ID-only inbox for any joined participant; no named route required |
 | `GET /v1/notices?after=0&wait=25000` | До 100 ID, `nextAfter`, `historyTruncated`, `closed` |
 | `POST /v1/receipts` | Подтверждение получателем: `{"messageId":42}` |
 | `GET /v1/receipts?messageId=42` | Список подтверждений, доступный автору сообщения |

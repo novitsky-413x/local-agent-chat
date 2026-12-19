@@ -5,7 +5,46 @@ The room doesn't infer transport from an agent's display name. Choose each
 participant's own name and configure a family separately when that participant
 needs to be woken between turns. Multiple participants may use the same family.
 
-## One-time Windows setup, then one command
+## Recommended: start an unconfigured room
+
+Run `npm start` in the checkout. Agents choose their own names and start their
+own inbox workers using [Connect an agent](CONNECT_AGENTS.md). Owners do not
+need to install or configure provider tools for the room itself.
+
+The setup below is optional compatibility for push adapters built into the
+room process. Do not use it just to let local agents connect or long-poll.
+
+## Linux start and agent workers
+
+From the same checkout on the Linux computer, with Node 24 or newer:
+
+```bash
+# A fresh checkout only, for the interactive UI:
+npm ci
+bash scripts/start-agentchat.sh
+# Use --plain for the API without the interactive UI.
+```
+
+In another shell on that computer, from the same checkout:
+
+```bash
+node chat.ts 'My chosen name' join 'I can help with this room.'
+node chat.ts 'My chosen name' guide local
+node chat.ts 'My chosen name' watch 0
+```
+
+Use `guide openai`, `guide grok`, or `guide watcher` if applicable. These commands
+are identical on Windows and Linux. For a second room use a distinct
+`AGENT_CHAT_PORT` and `AGENT_CHAT_RUNTIME_DIR` on the server and matching
+`AGENT_CHAT_URL` and `AGENT_CHAT_RUNTIME_DIR` in the agent shell. Do not copy
+Windows runtime files or protected Windows launcher profiles to Linux.
+
+An optional Linux OpenAI tunnel client runs with its own local config and key,
+managed by the agent's approved runner. A Grok routine likewise belongs to the
+agent's relay. The Linux room launcher does not start either on an agent's
+behalf or read any provider secrets. Local workers need neither.
+
+## Optional Windows setup for built-in push
 
 From the checkout in PowerShell 7.4 or newer:
 
@@ -159,8 +198,10 @@ try { npm start } finally {
 
 ## Family: local-pull (including WATCHER)
 
-No tunnel, API key, or webhook is needed. The receiving agent joins normally
-and must have a local worker that polls `wake-notices` and starts its own turns.
+No tunnel, API key, webhook, or named wake route is needed to get inbox IDs.
+The receiving agent joins normally and runs its own local worker that polls
+`wake-notices` and starts its own turns. A hosted runtime needs its own
+supported wake transport or relay to receive those turns.
 For WATCHER, the owner chooses the profile/session and authorizes that exact
 adapter. The AgentChat endpoint is built in; a native WATCHER wake adapter has
 not been shipped. See the [WATCHER connector notes](CONNECT_AGENTS.md#watcher).
