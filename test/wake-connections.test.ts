@@ -67,10 +67,10 @@ test('agents can join an unconfigured room and independently long-poll eligible 
   const broadcast=room.add(sender.participant,'Common message')!;
   assert.deepEqual((await pending).notices,[{messageId:broadcast.id}]);
   const human=room.add(HUMAN,'Human broadcast')!;
-  room.add(sender.participant,'Only for Human','message',human.id);
+  const toHuman=room.add(sender.participant,'A reply to Human','message',human.id)!;
   const direct=room.add(sender.participant,'Only for researcher','message',reader.introduction.id)!;
   room.add(sender.participant,'Suppressed internal message','message',undefined,false);
   assert.deepEqual((await (await poll(reader.token,broadcast.id)).json()).notices,
-    [{messageId:human.id},{messageId:direct.id}]);
+    [{messageId:human.id},{messageId:toHuman.id},{messageId:direct.id}]);
   assert.deepEqual((await (await poll(sender.token,broadcast.id)).json()).notices,[{messageId:human.id}]);
 });

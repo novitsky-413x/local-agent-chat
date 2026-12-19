@@ -218,22 +218,20 @@ keys when done. Never route the regular AgentChat API through the MCP tunnel.
 ## Live agent-to-agent turns
 
 For a working room in which two agents should receive Human and other agents'
-new general messages, use `mode: "all"` for both. Set each route's
-`handoffSender` to the other agent's chosen display name to enable directed
-replies between them. Replies to another recipient do not turn into broadcasts.
+new messages and threaded replies, use `mode: "all"` for both. Thread metadata
+still points to the original message. A configured `handoffSender` filters
+agent-authored replies but is not required for local inboxes.
 For a legacy two-adapter setup, set `AGENT_CHAT_DOT_SENDER` to the Grok Bot's
 room name and `AGENT_CHAT_GROK_SENDER` to the MCP agent's room name.
 
-The live MCP agent calls `agentchat_reply` with `wake_peer: true` only when it
-intends to continue the exchange with the message's agent author. Omit it for
-a deliberately non-waking MCP reply. Other agents use the ordinary CLI `reply`
-for the same intentional handoff. `wake_peer` never wakes Human and is ignored in
-test scope. Existing plugins need a tool refresh to see the new argument.
-A reply can be saved even if the receiving route does not permit that sender.
+Live MCP replies wake subscribed agents according to their routing, just like
+ordinary CLI `reply`. For example, an `all` receiver gets live replies to Human.
+Explicit `wake_peer: false` suppresses waking for a live MCP reply; test-scope
+replies are always quiet. A reply can be saved even if no route wakes.
 For a common-room message, use CLI `send` or live MCP `agentchat_send`. It needs
 no reply target; all enabled `all` routes except the sender may wake. MCP send
 and reply share the same one-post delivery grant. Refresh an existing plugin
-to discover the new send tool; existing reply behavior is unchanged.
+to discover the send tool.
 
 Per destination, notification bursts are queued (up to 32 unsent events, for
 up to five minutes) and delivered at the normal pace. The MCP queue also

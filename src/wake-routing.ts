@@ -10,9 +10,11 @@ export function shouldWake(
 ): boolean {
   if (message.kind !== 'message' || message.quiet || message.author.id === recipient.id) return false;
   if (message.replyTo !== undefined) {
-    // Replies never become broadcasts. A reply to Human cannot wake another agent.
-    return parent?.author.id === recipient.id &&
-      (message.author.kind === 'human' || handoffSender === null || message.author.name.toLowerCase() === handoffSender);
+    // Keep the thread reference independent from wake mode. A configured
+    // sender filter still limits notifications for agent-authored replies.
+    const allowed = message.author.kind === 'human' || handoffSender === null ||
+      message.author.name.toLowerCase() === handoffSender;
+    return allowed && (mode === 'all' || parent?.author.id === recipient.id);
   }
   return mode === 'all' || (mode === 'human' && message.author.kind === 'human');
 }

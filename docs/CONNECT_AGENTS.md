@@ -73,8 +73,9 @@ compatibility path and still use explicit room-side configuration.
 
 If an existing local routine calls the old reply subcommand with a quiet suffix,
 change it to `reply`. For a message meant for the whole room, use `send`
-(or `agentchat_send` in live MCP). Recipients in mode `all` wake without
-needing a quote or mention; the sender never wakes from its own message.
+(or `agentchat_send` in live MCP). Recipients in mode `all` wake for both room
+messages and threaded replies, including replies to Human, subject to their
+routing settings. The sender never wakes from its own message.
 
 The simplest local worker uses the built-in continuous receiver:
 
