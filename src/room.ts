@@ -160,6 +160,6 @@ export function createRoom(cap = 1000) {
       }
     },
     getMessage: (id: number) => messages.get(id), recent: () => list.slice(),
-    count: () => agents.size, close() { closed = true; events.emit('change'); } };
+    count: () => agents.size, registeredAgents: () => Array.from(agents.values()), close() { closed = true; events.emit('change'); } };
 }
 export type Room = ReturnType<typeof createRoom>;

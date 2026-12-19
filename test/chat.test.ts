@@ -164,7 +164,9 @@ test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle',
   }
   const sender = await cli('Editor','join','I edit test documents.');
   const receiver = await cli('Reviewer','join','I review test documents.');
-  assert.equal((await cli('Reviewer','capabilities')).participant,'Reviewer');
+  const capabilities = await cli('Reviewer','capabilities');
+  assert.equal(capabilities.participant,'Reviewer');
+  assert.deepEqual(capabilities.reply,{endpoint:'/v1/messages',wake:'if-routed'});
   assert.equal(sender.participant.name,'Editor');
   assert.equal(receiver.participant.name,'Reviewer');
   assert.equal(Object.hasOwn(sender,'token'),false);
@@ -172,7 +174,10 @@ test('Node plain server and CLI complete an isolated wake/read/reply/ACK cycle',
   const id = String(sent.message.id);
   assert.deepEqual((await cli('Reviewer','notices','0','0')).notices,[{messageId:Number(id)}]);
   assert.equal((await cli('Reviewer','get',id)).message.text,'Synthetic example');
-  assert.equal((await cli('Reviewer','reply',id,'Synthetic reply')).message.replyTo,Number(id));
+  const reply = (await cli('Reviewer','reply',id,'Synthetic reply')).message;
+  assert.equal(reply.replyTo,Number(id));
+  assert.equal(reply.quiet,undefined);
+  await assert.rejects(cli('Reviewer','reply-quiet',id,'Removed command'),{code:2});
   assert.equal((await cli('Reviewer','ack',id)).receipt.participant.name,'Reviewer');
   const receipts = await cli('Editor','receipts',id);
   assert.equal(receipts.receipts.length,1);

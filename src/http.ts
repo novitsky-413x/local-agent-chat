@@ -82,7 +82,7 @@ export function createChatServer(room: Room, pullRoutes: readonly PullRoute[] = 
     if (url.pathname === '/v1/capabilities' && req.method === 'GET') {
       send(res, 200, { participant: author.name, messages: '/v1/messages', notices: '/v1/notices',
         wake: pull ? { family: pull.family, mode: pull.mode, notices: '/v1/wake-notices' } : null,
-        quietReply: { endpoint: '/v1/messages', wake: false },
+        reply: { endpoint: '/v1/messages', wake: 'if-routed' },
         docs: 'docs/CONNECT_AGENTS.md' });
       return;
     }

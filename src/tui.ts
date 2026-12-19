@@ -59,13 +59,24 @@ export function mountTui(renderer: CliRenderer, room: Room, address: string, sto
   base.add(el('title', 'AgentChat  |  Local room', color.accent, true));
   const stats = el('stats', '', color.muted);
   base.add(stats);
+  const roster = el('agent-roster', '', color.muted);
+  base.add(roster);
   const wake = el('wake-status', '', color.muted);
   base.add(wake);
   function showWake() {
     const value = wakeStatus?.() ?? '';
     wake.content = value;
-    wake.visible = !!value && renderer.height > 11;
+    wake.visible = !!value && renderer.height > (roster.visible ? 12 : 11);
   }
+  function showRoster() {
+    const agents = room.registeredAgents();
+    // Display a bounded preview, not configured routes or historical aliases.
+    const shown = agents.slice(0, 3).map(agent => agent.name);
+    const extra = agents.length - shown.length;
+    roster.content = 'Agents: ' + shown.join(', ') + (extra ? ' +' + extra : '');
+    roster.visible = agents.length > 0 && renderer.height > 10;
+  }
+  showRoster();
   showWake();
   const wakeTimer = wakeStatus ? setInterval(showWake, 750) : undefined;
   wakeTimer?.unref();
@@ -235,6 +246,8 @@ export function mountTui(renderer: CliRenderer, room: Room, address: string, sto
     }
     stats.content = room.count() + ' registered agent' + (room.count() === 1 ? '' : 's') + '  |  ' +
       incoming.length + ' messages  |  ' + address;
+    showRoster();
+    showWake();
     showState();
   }
 
@@ -259,6 +272,7 @@ export function mountTui(renderer: CliRenderer, room: Room, address: string, sto
     help.visible = height > 12;
     state.visible = height > 9;
     stats.visible = height > 7;
+    showRoster();
     showWake();
   }
   scroll.verticalScrollBar.on('change', showState);

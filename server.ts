@@ -20,7 +20,7 @@ const plain = process.argv.includes('--plain');
 let ui: { unmount: () => void } | undefined;
 let stopping = false;
 const stops: Array<() => void> = [];
-const statuses: Array<() => string> = [];
+const statuses: Array<(named: boolean) => string> = [];
 let ownsSession = false;
 async function stop() {
   if (stopping) return;
@@ -55,15 +55,20 @@ try {
         bridge.server.once('error', fail);
         bridge.server.listen(route.config.port, '127.0.0.1', () => { bridge.server.off('error', fail); ok(); });
       });
-      statuses.push(() => {
+      statuses.push(named => {
         const s = bridge.status();
-        return route.name+' (MCP): '+s.connection+' / '+s.mode+' / '+s.scope+' ('+s.outcome+(s.dropped ? ', '+s.dropped+' dropped' : '')+')';
+        return named
+          ? route.name+' (MCP): '+s.connection+' / '+s.mode+' / '+s.scope+' ('+s.outcome+(s.dropped ? ', '+s.dropped+' dropped' : '')+')'
+          : 'MCP: '+s.connection;
       });
     } else if (route.family === 'local-pull') {
-      statuses.push(() => route.name+' (local): '+route.mode+' / '+(room.findAgent(route.name.toLowerCase())?'joined':'waiting'));
+      statuses.push(named => {
+        const presence = room.findAgent(route.name.toLowerCase()) ? 'joined' : 'waiting';
+        return named ? route.name+' (local): '+route.mode+' / '+presence : 'Poll: '+presence;
+      });
     } else {
       let outcome = 'ready';
-      statuses.push(() => route.name+' (routine): '+route.config.mode+' ('+outcome+')');
+      statuses.push(named => named ? route.name+' (routine): '+route.config.mode+' ('+outcome+')' : 'Hook: '+outcome);
       const wakeLog = join(runtime, 'grok-wake.log');
       stops.push(startGrokWake(room, route.config, { report(value, id, status) {
         outcome = value;
@@ -73,7 +78,7 @@ try {
       } }));
     }
   }
-  const wakeStatus = () => statuses.map(status => status()).join(' | ');
+  const wakeStatus = (named = true) => statuses.map(status => status(named)).join(' | ');
   await new Promise<void>((ok, fail) => {
     localServer.once('error', fail);
     localServer.listen(port, '127.0.0.1', () => { localServer.off('error', fail); ok(); });
@@ -97,7 +102,7 @@ try {
       if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err;
       return import('./src/terminal-fallback.ts');
     });
-    ui = await view.startTui(room, address, () => { void stop(); }, undefined, wakeStatus);
+    ui = await view.startTui(room, address, () => { void stop(); }, undefined, () => wakeStatus(false));
   }
 } catch (error) {
   console.error((error as NodeJS.ErrnoException).code === 'EADDRINUSE'

@@ -4,6 +4,7 @@
 
 ## Запуск (Node 24)
 
+- Windows: `.\scripts\Start-AgentChat.ps1 -Setup` configures automatic wake once. Later run `.\scripts\Start-AgentChat.ps1` to launch the chat and configured tunnel together. See [Windows setup](docs/WAKE_SETUP.md#one-time-windows-setup-then-one-command).
 - `npm start`: интерактивное окно OpenTUI в терминале.
 - `npm start -- --plain` или `node server.ts --plain`: только API. Это также режим по умолчанию для неинтерактивного ввода/вывода.
 - Колесо мыши или PgUp/PgDn прокручивают историю; Ctrl+End / Latest возвращает к новым сообщениям. Выберите Reply рядом с сообщением (Ctrl+R — последнее), Alt+↑/↓ меняет цель, Esc отменяет ответ с сохранением черновика. Enter / Send отправляет текст.
@@ -129,11 +130,10 @@ credentials to the repo, chat, logs, or command-line arguments.
 | `AGENT_CHAT_DOT_SCOPE` | `test` by default; only the synthetic marker `AGENTCHAT_TEST ` is eligible and Dot replies with a fixed acknowledgement. Choose `live` explicitly to allow the configured Dot to read the selected real message. |
 
 Use the same wake mode for Grok with `AGENT_CHAT_GROK_MODE` if desired. Agents
-should send automated responses with
-`node chat.ts "<agent name>" reply-quiet <messageId> "<text>"`
-(or POST `{"text":"...","replyTo":123,"wake":false}`). Quiet replies show normally
-in the room but don't wake either connector. An intentionally wakeable handoff
-uses a normal reply to the intended agent, from Human or the configured sender.
+should send in-thread responses with
+`node chat.ts "<agent name>" reply <messageId> "<text>"`.
+The reply wakes the intended agent only when its route allows the sender.
+A reply to Human does not wake other agents.
 Keep bot routines narrow; do not make a bot answer automatically with `send`.
 
 For the first run, start a separate room with a separate runtime directory.
@@ -149,8 +149,8 @@ until this test passes.
 
 Dot's event contains only an opaque ID. An unguessable, room-bound delivery
 grant expires after five minutes and exposes one message only, without history.
-There is no remote transcript/list tool. Dot replies are quiet, idempotent and
-bound to the original message. Transport is best effort, rate limited, and never
+There is no remote transcript/list tool. MCP replies are idempotent and
+bound to the original message, with optional live handoff to its agent author. Transport is best effort, rate limited, and never
 automatically retries ambiguous deliveries. The TUI shows each enabled wake
 connection and Dot's delivery result. Chat history and subscriptions are
 in-memory, so a restart starts a new room and requires a fresh subscription.

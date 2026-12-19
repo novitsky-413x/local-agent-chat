@@ -25,9 +25,13 @@ export function startTui(room: Room, address: string, stop: () => void, _options
     ]);
     const offset = Math.min(scroll, Math.max(0, rows.length - 1));
     const end = rows.length - offset;
+    const agents = room.registeredAgents();
+    const shown = agents.slice(0, 3).map(agent => agent.name);
+    const extra = agents.length - shown.length;
+    const roster = shown.length ? shown.join(', ') + (extra ? ' +' + extra : '') : 'No agents joined';
     const frame = [
       '\x1b[1;36m' + fold('AgentChat  ' + address)[0] + reset,
-      '\x1b[2m' + fold('Human + ' + room.count() + ' агентов · ' + items.length + (offset ? ' · история ↑' : ''))[0] + reset,
+      '\x1b[2m' + fold('Agents: ' + roster + ' агентов · ' + items.length + (offset ? ' · история ↑' : ''))[0] + reset,
       '─'.repeat(cols),
       ...(rows.length ? rows.slice(Math.max(0, end - lines), end) : ['Пока сообщений нет.']),
     ];

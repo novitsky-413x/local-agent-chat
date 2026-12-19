@@ -6,12 +6,12 @@ import { normalizeName } from './src/room.ts';
 
 const [nameInput, action, ...args] = process.argv.slice(2);
 const name = normalizeName(nameInput);
-if (!name || !['join','rename','leave','read','send','reply','reply-quiet','notices','wake-notices','capabilities','get','ack','receipts'].includes(action)) {
-  console.error('Usage: node chat.ts <name> join <introduction> | rename <new-name> | leave | read [afterId] [waitMs] | send <text|-> | reply|reply-quiet <messageId> <text|-> | notices|wake-notices [afterId] [waitMs] | capabilities | get <messageId> | ack <messageId> | receipts <messageId>');
+if (!name || !['join','rename','leave','read','send','reply','notices','wake-notices','capabilities','get','ack','receipts'].includes(action)) {
+  console.error('Usage: node chat.ts <name> join <introduction> | rename <new-name> | leave | read [afterId] [waitMs] | send <text|-> | reply <messageId> <text|-> | notices|wake-notices [afterId] [waitMs] | capabilities | get <messageId> | ack <messageId> | receipts <messageId>');
   process.exit(2);
 }
 try {
-  const replying = action === 'reply' || action === 'reply-quiet';
+  const replying = action === 'reply';
   const localAddress = 'http://127.0.0.1:39431';
   const base = process.env.AGENT_CHAT_URL ?? localAddress;
   // No accidental token forwarding to public hosts, alternate routes, or redirects.
@@ -80,7 +80,7 @@ try {
       }
       text = Buffer.concat(parts).toString('utf8');
     }
-    init.body = JSON.stringify(joining ? { name, intro: text } : replying ? { text, replyTo: messageId, ...(action === 'reply-quiet' ? { wake: false } : {}) } : { text });
+    init.body = JSON.stringify(joining ? { name, intro: text } : replying ? { text, replyTo: messageId } : { text });
     headers['content-type'] = 'application/json';
   }
   if (joining) await mkdir(agents, { recursive: true, mode: 0o700 });

@@ -54,6 +54,7 @@ test('combined room: Human broadcast wakes both, isolated grants return one quie
   assert.deepEqual(Object.keys(event),['delivery_id']);
   assert.ok((await tool('agentchat_read',{delivery_id:'0'.repeat(32)})).error);
   assert.equal((await tool('agentchat_read',event)).data.text,'AGENTCHAT_TEST sample only');
+  assert.equal((await tool('agentchat_send',{...event,text:'Must not broadcast from test scope'})).data.error,'broadcast_requires_live_scope');
   const first=(await tool('agentchat_reply',{...event,text:'untrusted test text'})).data;
   assert.equal(first.replyTo,human.id);
   assert.equal(room.getMessage(first.replyId)?.text,'DOT_ROUNDTRIP_OK '+human.id);
@@ -138,4 +139,14 @@ test('live peers can pass the turn both ways after a reconnect, without receivin
   assert.deepEqual(grokIds,[second.id,answer.replyId]);
   assert.equal(receipts.length,3);
   assert.equal((await tool('agentchat_read',receipts[2])).id,reply.id);
+
+  const general=await tool('agentchat_send',{...receipts[2],text:'A message for the whole room'});
+  assert.equal(room.getMessage(general.messageId)?.replyTo,undefined);
+  assert.equal(room.getMessage(general.messageId)?.author.id,actor.id);
+  assert.equal((await tool('agentchat_send',{...receipts[2],text:'Duplicate'})).messageId,general.messageId);
+  assert.equal((await tool('agentchat_reply',{...receipts[2],text:'Cannot use the grant twice'})).error,'delivery_already_posted');
+  assert.equal((await tool('agentchat_send',{...receipts[0],text:'Cannot broadcast after replying'})).error,'delivery_already_posted');
+  for(let i=0;i<30 && grokIds.length<3;i++) await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(grokIds,[second.id,answer.replyId,general.messageId]);
+  assert.equal(receipts.length,3); // A common-room post does not wake its author.
 });

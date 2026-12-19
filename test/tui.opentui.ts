@@ -5,10 +5,10 @@ import type { ScrollBoxRenderable } from '@opentui/core';
 import { createRoom, HUMAN } from '../src/room.ts';
 import { mountTui } from '../src/tui.ts';
 
-async function setup(room = createRoom()) {
-  const ui = await createTestRenderer({ width: 82, height: 23, useMouse: true });
+async function setup(room = createRoom(), wakeStatus?: () => string, width = 82) {
+  const ui = await createTestRenderer({ width, height: 23, useMouse: true });
   let stopped = 0;
-  const panel = mountTui(ui.renderer, room, 'http://127.0.0.1:39431', () => { stopped++; });
+  const panel = mountTui(ui.renderer, room, 'http://127.0.0.1:39431', () => { stopped++; }, wakeStatus);
   const control = (id: string) => {
     const target = ui.renderer.root.findDescendantById(id);
     assert.ok(target, id);
@@ -21,6 +21,33 @@ async function setup(room = createRoom()) {
   };
   return { ...ui, room, panel, control, click, stopped: () => stopped };
 }
+
+test('narrow header shows current room registrations and keeps wake status separate', async () => {
+  const s = await setup(createRoom(1), () => 'MCP: waiting | Hook: ready', 38);
+  const row = () => s.captureCharFrame().split('\n').find(line => line.includes('Agents:')) ?? '';
+  try {
+    await s.renderOnce();
+    assert.equal(row(), '');
+    assert.match(s.captureCharFrame(), /MCP: waiting \| Hook: ready/);
+    const first = s.room.join('Atlas', 'I am Atlas');
+    const second = s.room.join('Pine', 'I am Pine');
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    if (first.status !== 201 || second.status !== 201) throw new Error('test join failed');
+    await s.renderOnce();
+    assert.match(row(), /Agents: Atlas, Pine/); // Atlas introduction was already evicted.
+    assert.equal(s.room.rename('Bearer ' + first.token, 'Cedar').status, 200);
+    await s.renderOnce();
+    assert.match(row(), /Agents: Cedar, Pine/);
+    assert.ok(s.room.leave('Bearer ' + second.token));
+    await s.renderOnce();
+    assert.match(row(), /Agents: Cedar/);
+    assert.doesNotMatch(row(), /Pine/); // Pine introduction still exists in the transcript.
+    assert.ok(s.room.leave('Bearer ' + first.token));
+    await s.renderOnce();
+    assert.equal(row(), '');
+  } finally { s.panel.unmount(); }
+});
 
 test('mouse: self-introductions, reply and cancel, quote, direct send', async () => {
   const s = await setup();
